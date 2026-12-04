@@ -113,12 +113,14 @@ You can re-run `/kali-audit <target>` against the same target later in the same 
 #### Step 3: Finalize (`/kali-finish`)
 
 The finish command:
-1. **Inventories** all sub-agent outputs in `assets/`
-2. **Double-checks** completeness — flags missing or failed sub-agents
-3. **Compiles** deduplicated findings by severity (Critical/High/Medium/Low)
+1. **Inventories** all sub-agent outputs in `assets/` (reading each asset's structured findings block, not the raw scan dumps)
+2. **Double-checks** completeness — flags missing or failed sub-agents, and any Critical/High finding not independently confirmed
+3. **Compiles** deduplicated findings by severity and confidence (Critical/High/Medium/Low)
 4. **Generates** the consolidated report in `findings.md`
 5. **Updates** `session.md` with executive summary and statistics
 6. **Consolidates** any new, generalizable tool-efficiency lessons into `knowledge/`
+
+Each sub-agent records findings in a canonical structured form (a `## FINDINGS (structured)` YAML block with `severity` and `confidence`) above the raw output, so deduplication and reporting are deterministic and cheap, Critical/High findings are verified before they're reported as fact, and the same scan isn't run by two agents. See `AGENTS.md` § Reporting Standard and `knowledge/tools/index.md` § Output discipline.
 
 ### Session output example
 

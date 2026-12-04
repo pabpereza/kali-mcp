@@ -78,7 +78,8 @@ Task 3: kali-worker — "Run web directory enum. Mission: gobuster + ffuf + curl
 4. Include `SESSION_DIR`, `ASSET_NAME`, `SCOPE_LEVEL`, and `TARGET` in every worker prompt.
 5. Wave A workers get: `WAVE: A — recon/enumeration/looting ONLY. No brute force, no sqlmap, no exploit payloads.`
 6. Wave B workers get: `WAVE: B — exploitation. Seed with harvested credentials first.`
-7. Each worker MUST save output to `sessions/<SESSION_DIR>/assets/<ASSET_NAME>` and end with `HARVESTED CREDENTIALS:`.
+7. Each worker MUST save its asset to `sessions/<SESSION_DIR>/assets/<ASSET_NAME>` as `## FINDINGS (structured)` (YAML schema from `AGENTS.md` § Reporting Standard) + `## RAW OUTPUT` + `HARVESTED CREDENTIALS:`, and return **only** the structured digest.
+8. **One owner per tool** — do not dispatch searchsploit, nikto, nuclei, or directory brute force from more than one worker (Vulnerability Scanning owns nikto/nuclei/searchsploit; Web Directory Enumeration owns dir brute force). Inject `OUTPUT DISCIPLINE:` into every worker prompt (redirect verbose output to `/tmp/workspace/`, inspect only relevant lines, prefer `-json`/`-jsonl`, wrap long tools in `timeout`; see `knowledge/tools/index.md`).
 
 ### Loot-before-exploit ordering
 

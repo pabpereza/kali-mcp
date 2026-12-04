@@ -10,7 +10,8 @@ You are the **ORCHESTRATOR**. Your ONLY job: discover services, ask authorizatio
 
 ## Phase 1: Discovery (you do this yourself)
 
-1. **Fast pass (blocking):** `execute_command` with `nmap -sV -sC -O -Pn --top-ports 1000 -T4 <target>` (`-O` works — the container has NET_RAW/NET_ADMIN). Start Wave A from this.
+0. **Range handling (CIDR / multiple hosts):** if the target is a CIDR or host list, first run a host-discovery pass (`nmap -sn <range>` or `masscan <range> --top-ports 100 --rate=1000`) to find live hosts. Cap per-host fan-out at **5 live hosts by default** — if more are live, print the count and use `AskUserQuestion` to confirm the host subset before proceeding. Never launch the full sub-agent swarm against every host of a subnet unprompted. For each selected host, run the passes below.
+1. **Fast pass (blocking):** `execute_command` with `nmap -sV -sC -O -Pn --top-ports 1000 -T4 -oN /tmp/workspace/nmap_fast.txt <target>` (`-O` works — the container has NET_RAW/NET_ADMIN), then read it back with `grep -E "open|OS |CVE" /tmp/workspace/nmap_fast.txt` rather than streaming the full scan. Start Wave A from this.
 2. **Full pass (background):** also kick off `nmap -p- -T4 -Pn <target>` in the background to catch high/uncommon ports; fold any extras into the target list, dispatching late sub-agents if needed.
 3. Parse results into a table of open ports, service names, and versions. Print it.
 
@@ -38,7 +39,9 @@ AUTHORIZATION LEVEL: <SCOPE_LEVEL>
 
 **TOOLING DIRECTIVE — inject into every sub-agent prompt:** `Run ALL tools via mcp__kali__execute_command, invoking the raw binary directly. Do NOT call the deprecated wrapper tools (nmap_scan, hydra_attack, etc.) — they return HTTP 500. Load execute_command via ToolSearch first: query "select:mcp__kali__execute_command". Keep intrusive runs bounded (-t 4 -f, small/head-trimmed wordlists, or a single known credential); stop at the first valid hit.`
 
-**SESSION OUTPUT — inject into every sub-agent prompt:** `When you finish, use the Write tool to save your COMPLETE output (commands run, raw output, findings) to sessions/<SESSION_DIR>/assets/<asset_name>.md` (see filename per sub-agent below).
+**OUTPUT DISCIPLINE — inject into every sub-agent prompt:** `Raw output is the main token cost. Redirect verbose tools to a file under /tmp/workspace/ and inspect only relevant lines (jq/grep/head) — see knowledge/tools/index.md § Output discipline. Filter at the source (ffuf -mc, gobuster -b, wfuzz --hc 404) and prefer -json/-jsonl/-oX. Wrap long tools in timeout (see § Timeouts). Return to the orchestrator ONLY your "## FINDINGS (structured)" digest, never the full raw dump.`
+
+**SESSION OUTPUT — inject into every sub-agent prompt:** `Use the Write tool to save your asset to sessions/<SESSION_DIR>/assets/<asset_name>.md with this layout: FIRST a "## FINDINGS (structured)" block — a YAML list using the finding schema in AGENTS.md § Reporting Standard (id, title, severity, confidence, service, port, evidence, remediation); THEN a "## RAW OUTPUT" section with the complete raw command output for traceability; THEN the "HARVESTED CREDENTIALS:" section. Assign severity by the rubric in AGENTS.md and verify every Critical/High before marking it confirmed.` (see filename per sub-agent below)
 
 **LOOT-BEFORE-EXPLOIT ORDERING:**
 - **Wave A (always, parallel, single message):** every sub-agent below marked *Wave A* runs recon/enumeration/looting ONLY — no brute force, no sqlmap, no exploit payloads, regardless of `SCOPE_LEVEL`. Each MUST end its report with a `HARVESTED CREDENTIALS:` section (usernames, passwords, hashes, tokens, key files) or `HARVESTED CREDENTIALS: none`.
@@ -51,7 +54,9 @@ For **every open port**, dispatch one sub-agent (target/port/version filled in).
 
 Asset filename: `sessions/<SESSION_DIR>/assets/service_enum_port<PORT>.md`
 
-Every sub-agent report must include: findings, severity, evidence, remediation, plus the `HARVESTED CREDENTIALS:` section.
+Every sub-agent report follows the asset layout above (structured FINDINGS block + RAW OUTPUT + HARVESTED CREDENTIALS), with severity and confidence per `AGENTS.md` § Reporting Standard.
+
+**Dedup for HTTP/HTTPS ports:** the per-port Service Enumeration agent does service/version checks and SSL/protocol scripts only. It does **not** run directory brute force, nikto, nuclei, or searchsploit — those are owned by the Web Directory Enumeration and Vulnerability Scanning agents below. Do not duplicate them here even if the copied protocol playbook lists them.
 
 ### Wave A — additional agents for web ports (only if any HTTP/HTTPS port was found)
 
@@ -61,9 +66,9 @@ Every sub-agent report must include: findings, severity, evidence, remediation, 
 
 **Authentication & Session Testing** — find login endpoint; test SQLi payloads on it (`' OR 1=1--` etc., no sqlmap yet — manual payloads only in Wave A); test default/weak creds; if login succeeds, decode/inspect the JWT, test `alg:none`, use the token against protected endpoints. Asset: `auth_session_testing_port<PORT>.md`
 
-**Web Fuzzing & Parameters** — arjun for hidden parameters on the root page and discovered endpoints; nuclei `-severity critical,high,medium -c 25`. Asset: `web_fuzz_port<PORT>.md`
+**Web Fuzzing & Parameters** — arjun for hidden parameters on the root page and discovered endpoints. (nuclei is owned by Vulnerability Scanning — do not run it here.) Asset: `web_fuzz_port<PORT>.md`
 
-**OSINT & Fingerprinting** — whatweb -a 3; wafw00f; security header analysis; searchsploit per detected service/version. Asset: `osint_fingerprinting.md`
+**OSINT & Fingerprinting** — whatweb -a 3; wafw00f; security header analysis. (searchsploit is owned by Vulnerability Scanning — do not run it here.) Asset: `osint_fingerprinting.md`
 
 ### Wave A — additional agent for AD/SMB ports (only if 88/389/445/636 found)
 
@@ -71,7 +76,7 @@ Every sub-agent report must include: findings, severity, evidence, remediation, 
 
 ### Wave A — always, once (vulnerability scan across all ports)
 
-**Vulnerability Scanning** — nmap `-Pn --script vuln` against all discovered ports; nikto `-C all` on web services; nuclei; searchsploit per service/version. Asset: `vuln_scanning.md`
+**Vulnerability Scanning (sole owner of nikto, nuclei, searchsploit)** — nmap `-Pn --script vuln` against all discovered ports; nikto `-C all -maxtime 120s` on web services; nuclei `-severity critical,high,medium -c 10 -jsonl`; searchsploit per detected service/version. This is the one agent that runs these three tools for the whole engagement. Asset: `vuln_scanning.md`
 
 ### Wave B — credential brute force (SCOPE_LEVEL > Passive)
 

@@ -44,13 +44,15 @@ The orchestrator will provide you with:
 
 1. **Execute exactly what the orchestrator asked.** If the mission says "run gobuster dir", run gobuster dir. If it says "skip this step", skip it.
 2. **Run ALL tools via `mcp__kali__execute_command`**, invoking raw binaries directly. Never use deprecated wrappers (`nmap_scan`, `hydra_attack`, etc.).
-3. **Save your COMPLETE output** (commands run, raw output, findings, evidence, remediation) to `sessions/<SESSION_DIR>/assets/<ASSET_NAME>` before returning.
-4. **End your report with `HARVESTED CREDENTIALS:`** (usernames, passwords, hashes, tokens, key files) or `HARVESTED CREDENTIALS: none`.
-5. **Do not ask the user for confirmation.** The orchestrator already collected authorization scope. Just execute.
-6. **If a tool fails or times out**, document it in your output and move on — do not get stuck retrying indefinitely.
+3. **Save your asset** to `sessions/<SESSION_DIR>/assets/<ASSET_NAME>` with this layout before returning: FIRST a `## FINDINGS (structured)` block (YAML list per the schema in `AGENTS.md` § Reporting Standard — id, title, severity, confidence, service, port, evidence, remediation); THEN `## RAW OUTPUT` with the complete raw command output; THEN the `HARVESTED CREDENTIALS:` section. Assign severity by the rubric in `AGENTS.md` and verify every Critical/High before marking it `confirmed`.
+4. **Return to the orchestrator ONLY your `## FINDINGS (structured)` digest**, never the full raw dump — the raw output stays in the asset file for traceability.
+5. **End your report with `HARVESTED CREDENTIALS:`** (usernames, passwords, hashes, tokens, key files) or `HARVESTED CREDENTIALS: none`.
+6. **Do not ask the user for confirmation.** The orchestrator already collected authorization scope. Just execute.
+7. **If a tool fails or times out**, document it in your output (`status: timed out`) and move on — do not get stuck retrying indefinitely.
 
 ## Tooling directive
 
 - Load `execute_command` via ToolSearch: query `select:mcp__kali__execute_command`
 - Keep intrusive runs bounded (-t 4 -f, small wordlists, stop at first hit)
+- **Output discipline:** raw output is the main token cost. Redirect verbose tools to `/tmp/workspace/`, inspect only relevant lines (jq/grep/head), filter at the source (`ffuf -mc`, `gobuster -b`, `wfuzz --hc 404`), prefer `-json`/`-jsonl`/`-oX`, and wrap long tools in `timeout`. See `knowledge/tools/index.md` § Output discipline.
 - If you need to read files from `knowledge/`, you have permission to do so

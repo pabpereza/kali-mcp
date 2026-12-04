@@ -13,13 +13,13 @@ Read `sessions/<dir>/session.md` and `targets.md` for context.
 
 ## Step 2: Inventory & Double-Check
 
-`Glob` `sessions/<dir>/assets/**/*`, read every asset file, and build a quality table:
+`Glob` `sessions/<dir>/assets/**/*`. For each asset, read **only its `## FINDINGS (structured)` block** (e.g. `sed -n '/## FINDINGS/,/## RAW OUTPUT/p' <file>`, or read the top of the file) — do **not** read the `## RAW OUTPUT` sections unless the structured block is missing, malformed, or you need to confirm a specific Critical/High finding. Re-ingesting every raw scan dump is the biggest avoidable token cost of this step. Build a quality table:
 
 | Sub-Agent | Asset File | Status | Quality | Notes |
 |-----------|-----------|--------|---------|-------|
 | ... | Complete/Partial/Missing | Good/Fair/Poor | ... |
 
-Check each for: actual scan output (not just errors), the expected tools were really run, findings carry severity, evidence is present.
+Check each for: a well-formed structured block, the expected tools were really run (dip into `## RAW OUTPUT` only to confirm), findings carry `severity` and `confidence`, evidence is present. Flag any Critical/High that is not `confirmed` — it must be verified or downgraded per `AGENTS.md` § Reporting Standard before the final report.
 
 ## Step 3: Gaps
 
@@ -30,7 +30,7 @@ List missing/failed sub-agents, untested discovered services, and approved-but-u
 
 ## Step 4: Compile Findings
 
-Read all asset files, deduplicate, and write `sessions/<dir>/findings.md`:
+Working from the structured `## FINDINGS` blocks collected in Step 2, deduplicate by `id` (same `id` across assets = one finding; keep the highest-confidence copy), and write `sessions/<dir>/findings.md`. Only dip into a `## RAW OUTPUT` section when you need evidence for a specific finding. In the risk matrix, count only `confirmed` and `probable` findings in the headline numbers; list `unverified` scanner hits in a separate appendix.
 
 ```markdown
 # Consolidated Findings
@@ -39,9 +39,10 @@ Read all asset files, deduplicate, and write `sessions/<dir>/findings.md`:
 **Total findings**: <count>
 
 ## Critical / High / Medium / Low / Informational
-| # | Finding | Service | Port | Evidence | Remediation |
+| # | Finding | Service | Port | Confidence | Evidence | Remediation |
 
 ## Attack Paths
+## Unverified Scanner Hits (appendix)
 ## Gaps & Limitations
 ```
 

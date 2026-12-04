@@ -38,6 +38,44 @@ window (`-t 4 -f`, a small/`head`-trimmed wordlist, a single known
 credential when one is already harvested) so a run finishes in seconds, not
 hours. Never launch an unbounded `rockyou` sweep.
 
+# Output discipline (token budget)
+
+Raw tool output is the single largest token cost of an engagement. A gobuster/ffuf
+run on `raft-medium`, or a verbose `nikto`/`nuclei`/`sqlmap`, can emit thousands of
+lines. **Do not let the full dump flow back into the model.** Follow this at every
+`execute_command` call:
+
+1. **Redirect, then inspect.** Write verbose output to a file and read only what
+   matters, instead of streaming it all to the model:
+   - `ffuf -u <url>/FUZZ -w <wl> -mc 200,301,401,403 -of json -o /tmp/workspace/ffuf.json` → parse with `jq '.results[] | {url,status,length}'`.
+   - `gobuster dir ... -q -o /tmp/workspace/gob.txt` → then `cat`/`grep` the file.
+   - `nmap ... -oN /tmp/workspace/nmap.txt` → `grep -E "open|CVE|VULNERABLE" /tmp/workspace/nmap.txt`.
+   - `nuclei -u <url> -jsonl -o /tmp/workspace/nuclei.jsonl` → `jq -c '{template,severity,matched}' /tmp/workspace/nuclei.jsonl`.
+   - `nikto -h <url> -maxtime 120s -o /tmp/workspace/nikto.txt` → `grep "+ " /tmp/workspace/nikto.txt`.
+2. **Filter at the source.** Use status-code/response filters (`ffuf -mc`, `wfuzz --hc 404`,
+   `gobuster -b <codes>`) so noise never gets generated.
+3. **Prefer machine formats** (`-json`/`-jsonl`/`-oX`/`-of json`) and extract fields with
+   `jq`/`grep`, rather than piping human-readable output into context.
+4. **A sub-agent returns only its `## FINDINGS (structured)` digest** (see `AGENTS.md` §
+   Reporting Standard). The full raw output is saved to the asset file's `## RAW OUTPUT`
+   section for traceability — it is **not** returned to the orchestrator.
+
+# Timeouts
+
+Wrap any tool that can hang or run long in `timeout` so a stuck MCP call never consumes
+the whole context window. Suggested caps (tune per target):
+
+| Tool | Cap |
+|------|-----|
+| nikto | `-maxtime 120s` (built-in) |
+| nuclei | `timeout 600s nuclei ... -timeout 10 -c 10` (lower `-c` for slow targets) |
+| gobuster / ffuf | `timeout 300s` + a bounded wordlist |
+| sqlmap | `timeout 900s sqlmap ... --batch` (already bounded by `--level`/`--risk`) |
+| hydra | bounded by `-t 4 -f` + small wordlist; `timeout 300s` as a backstop |
+
+If a tool hits its timeout, record it in the asset (`status: timed out`) and move on —
+never retry indefinitely.
+
 [nmap](nmap.md) — `nmap -sV -sC -Pn <target>` (add `--script <nse>`, `-p
 <ports>`, `-sU`, `-O`, etc.) — is the single most-used tool here and underlies
 almost every protocol playbook in `../protocols/`; see its file for the
