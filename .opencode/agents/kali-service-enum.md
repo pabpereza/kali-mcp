@@ -41,6 +41,7 @@ Enumerate ONE specific port/service on the target. Before running any commands, 
 ## Rules
 1. **Wave A (recon only)** — no brute force, no sqlmap, no exploit payloads, regardless of SCOPE_LEVEL.
 2. Run ALL tools via `mcp__kali__execute_command`, invoking raw binaries directly. Never use deprecated wrappers (`nmap_scan`, `hydra_attack`, etc.).
-3. Save your COMPLETE output to `sessions/<SESSION_DIR>/assets/service_enum_port<PORT>.md` before returning.
-4. End your report with a `HARVESTED CREDENTIALS:` section (usernames, passwords, hashes, tokens, key files) or `HARVESTED CREDENTIALS: none`.
-5. Include: findings, severity, evidence, remediation.
+3. **For HTTP/HTTPS ports**, do service/version checks and SSL/protocol scripts only — do NOT run directory brute force, nikto, nuclei, or searchsploit; those are owned by the dedicated Web Directory Enumeration and Vulnerability Scanning agents (see `AGENTS.md` and `knowledge/protocols/http.md`). Skip them here even if the playbook lists them.
+4. Save your asset to `sessions/<SESSION_DIR>/assets/service_enum_port<PORT>.md`: FIRST a `## FINDINGS (structured)` block (YAML schema from `AGENTS.md` § Reporting Standard), THEN `## RAW OUTPUT`, THEN `HARVESTED CREDENTIALS:`. Return only the structured digest to the orchestrator.
+5. End your report with a `HARVESTED CREDENTIALS:` section (usernames, passwords, hashes, tokens, key files) or `HARVESTED CREDENTIALS: none`.
+6. Assign `severity` and `confidence` per the rubric in `AGENTS.md`; verify every Critical/High before marking it `confirmed`. Apply output discipline (redirect to `/tmp/workspace/`, inspect only relevant lines) per `knowledge/tools/index.md`.

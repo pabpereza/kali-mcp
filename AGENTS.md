@@ -52,6 +52,53 @@ After all scans complete, compile a report with:
 5. **Attack Paths**: Chained findings that form exploitable paths
 6. **Remediation Roadmap**: Prioritized fixes, most critical first
 
+## Reporting Standard: Finding Schema, Severity & Confidence
+
+Every finding — whether produced by a sub-agent or the orchestrator — is recorded in **one canonical structured form**, so deduplication and the final report are deterministic and cheap (no re-reading of raw scan output). This is the single definition of a finding's shape in the repo.
+
+### Finding schema
+
+Each sub-agent writes a `## FINDINGS (structured)` block **at the top** of its asset file, as a YAML list. One entry per finding:
+
+```yaml
+- id: <tool>-<port>-<short-slug>      # e.g. nuclei-443-ssl-weak-cipher — stable, used for dedup
+  title: <one line>
+  severity: Critical | High | Medium | Low | Info
+  confidence: confirmed | probable | unverified
+  service: <name>                     # e.g. http
+  port: <port>
+  evidence: <command run + 1-2 lines of output, NOT the full dump>
+  remediation: <one line>
+```
+
+Raw tool output still goes in the same file **below** the structured block (under `## RAW OUTPUT`), for traceability — but the structured block is what the orchestrator and `/kali-finish` read. Never paste full scan dumps into the structured block.
+
+### Severity rubric (assign consistently, do not eyeball)
+
+Score **Exposure** (how reachable), **Impact** (what an attacker gains), and **Ease** (effort to exploit), then map:
+
+- **Critical** — unauthenticated remote code execution, full credential/data compromise, or trivial full-system access. Reachable + total impact + easy.
+- **High** — authentication bypass, injection with data access, exposed secrets/keys, or a known-exploitable CVE on a reachable service.
+- **Medium** — information disclosure, weak crypto/config, or a vuln needing chaining or a precondition.
+- **Low** — hardening gaps, missing headers, verbose banners, low-impact misconfig.
+- **Info** — observations with no direct security impact (fingerprints, open ports with no known issue).
+
+When two signals disagree, rate by realistic worst-case impact on *this* target, not the scanner's default label.
+
+### Confidence & verification (false-positive control)
+
+Scanners (nikto, nuclei, nmap `--script vuln`) are noisy. Confidence is mandatory and governs what may be reported as fact:
+
+- **confirmed** — reproduced with a targeted check (a single `curl`/payload/manual request that demonstrates the issue). **Every Critical or High finding MUST be `confirmed`** before it appears as such in the final report.
+- **probable** — strong scanner signal but not independently reproduced. A Critical/High that cannot be confirmed is reported one level down *or* kept at level with a clear "unconfirmed" note — never presented as proven.
+- **unverified** — raw scanner hit only; list in an appendix, do not count in the risk matrix headline.
+
+See the nmap pitfall in `knowledge/tools/nmap.md` (transient `filtered`) for a concrete reason verification matters.
+
+## Scope Enforcement (soft barrier)
+
+Authorization scope is injected into each sub-agent's prompt as text; nothing in the toolkit technically blocks an out-of-scope tool. Treat the `SCOPE_LEVEL` line as a hard constraint on your own behavior: in `PASSIVE ONLY` never invoke a tool marked **intrusive** in `knowledge/tools/index.md`, and record the skipped step as `Skipped — requires intrusive authorization` rather than running it. Wave A is recon/loot only *regardless* of scope.
+
 ## Slash Commands
 
 | Command | Description |
@@ -109,6 +156,9 @@ This section describes how Claude Code specifically executes `/kali-audit`'s par
 5. **Scope injection**: Every sub-agent receives the authorization level in its prompt and respects its constraints.
 6. **Session persistence**: Every sub-agent saves its complete output to the session `assets/` folder before returning.
 7. **Knowledge feedback loop**: The orchestrator consults `knowledge/protocols/` and `knowledge/tools/` before dispatch and folds matching notes into sub-agent prompts; `/kali-finish` distills any new, generalizable tool-efficiency lessons back into `knowledge/tools/` afterward — see § Knowledge Base below. This is scoped to tool usage only, never target data.
+8. **Output discipline (token budget)**: Raw scan output is the dominant token cost. A sub-agent redirects verbose output to a file and inspects only the relevant lines (see `knowledge/tools/index.md` § Output discipline), saves the full raw output to its asset's `## RAW OUTPUT` section, and **returns to the orchestrator only its `## FINDINGS (structured)` digest — never the full raw dump**. The orchestrator and `/kali-finish` read the structured block, not the raw output.
+9. **No redundant work**: Each tool has exactly one owning sub-agent. Do not run the same scan (searchsploit, nuclei, nikto, directory brute force) from more than one agent — the dispatch table below assigns a single owner for each.
+10. **Bounded fan-out for ranges**: For a CIDR/multi-host scope, run a host-discovery pass first and cap concurrent per-host dispatch; if the live-host count would exceed the cap, ask the user before fanning out. Don't launch an unbounded agent swarm across a subnet.
 
 ### Sub-Agent Types for `/kali-audit`
 
@@ -116,13 +166,13 @@ For a web application target, the orchestrator launches up to **10+ parallel sub
 
 | Sub-Agent | Mission | Scope Required |
 |-----------|---------|----------------|
-| Service Enumeration | Per-port service audit (playbook from `knowledge/protocols/`, plus searchsploit) | Passive |
+| Service Enumeration | Per-port service audit (playbook from `knowledge/protocols/`) | Passive |
 | Web Directory Enumeration | Discover hidden endpoints with gobuster, ffuf, dirb | Passive |
 | Web Fuzzing & Parameters | ffuf/wfuzz parameter discovery, arjun hidden params | Passive |
 | API Security Testing | Test API endpoints, IDOR, auth bypass, info disclosure | Passive |
 | Auth & Session Testing | SQLi on login, JWT analysis, credential testing | Passive |
-| Vulnerability Scanning | nmap vuln scripts, nikto, nuclei templates, CVE identification | Passive |
-| OSINT & Fingerprinting | whatweb, wafw00f, theHarvester, DNS recon | Passive |
+| Vulnerability Scanning | **Sole owner of** nmap vuln scripts, nikto, nuclei templates, and searchsploit CVE identification — no other agent runs these | Passive |
+| OSINT & Fingerprinting | whatweb, wafw00f, theHarvester, DNS recon (no searchsploit — that's Vulnerability Scanning's) | Passive |
 | Credential Brute Force | hydra, crackmapexec, default creds, password spray | Credential+ |
 | SQL Injection Exploitation | sqlmap, DB dump, data exfiltration | Full only |
 | Command Injection Testing | commix OS command injection detection and exploitation | Full only |
